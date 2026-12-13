@@ -1,0 +1,72 @@
+{
+  "IPA2Tract-Lite": {
+    "path": "models/ipa2tract_lite.onnx",
+    "sha256": "5e535d89e2bca2a3c25375807bfaab4dafa10bdccc800681048da41ad892f4bb",
+    "bytes": 8576050,
+    "inputs": [
+      "cond",
+      "x_base",
+      "alpha"
+    ]
+  },
+  "Tract2Vox-Lite": {
+    "path": "models/tract2vox_lite.onnx",
+    "sha256": "0ba8bf003bc951b29d86aa1d8d3ab160879be6fc15fde72a5b5e6e3020cb92d1",
+    "bytes": 7581505,
+    "inputs": [
+      "m27_norm",
+      "spk_seq",
+      "env_rand",
+      "n_wb"
+    ]
+  },
+  "SwiftF0": {
+    "path": "models/swift-f0-0.3.0.onnx",
+    "sha256": "6385e8c2ebc3872e82c9ff5946228de44cd3be77a750ea53698b7dbfe94b0a22",
+    "bytes": 135090,
+    "inputs": [
+      "audio",
+      "fmin",
+      "fmax"
+    ]
+  },
+  "encoder": {
+    "path": "models/encoder-int8.onnx",
+    "sha256": "763ff1b4ab378458b3b7cdfea979b9e18c47de0e81f5bc39e2b1fb388a413ba6",
+    "bytes": 98412199,
+    "inputs": [
+      "mel"
+    ]
+  },
+  "length": {
+    "path": "models/length.onnx",
+    "sha256": "60d6b30152073426f7b56ee97e82c806a7d7c17dad3cfc09b29fbc5c1d74402e",
+    "bytes": 15242976,
+    "inputs": [
+      "hidden",
+      "length"
+    ]
+  },
+  "field": {
+    "path": "models/speech-field.onnx",
+    "sha256": "a64db651df819863c86c2afb17e3c8f228a28afff30de9e93240e7e6c8a9e9c3",
+    "bytes": 380301012,
+    "inputs": [
+      "z",
+      "prompt",
+      "style",
+      "cond",
+      "tm",
+      "bank",
+      "bias"
+    ]
+  },
+  "vocoder": {
+    "path": "models/vocdyn.onnx",
+    "sha256": "703a13424035e59ba2325cc523590b27a74ce8312ede98be0668641f11b2ac4b",
+    "bytes": 450080163,
+    "inputs": [
+      "mel"
+    ]
+  }
+}

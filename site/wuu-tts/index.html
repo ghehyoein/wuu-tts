@@ -1,0 +1,132 @@
+<!doctype html><html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>吴语(嵊州话)朗读</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#faf9f6;color:#252522;font:1rem/1.8 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+nav,main{max-width:760px;margin:auto}nav,.actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+main{margin:32px auto 56px;padding:clamp(24px,5vw,40px);background:#fff;border:1px solid #e4e2dc;border-radius:18px}
+h1{margin:0 0 24px;font-size:clamp(24px,4vw,32px);line-height:1.35}label{display:block;margin:12px 0 6px}
+textarea,select,button{font:inherit;color:inherit;background:#fff;border:1px solid #b7bcb2;border-radius:8px;padding:8px 12px}
+textarea,audio{width:100%}textarea{resize:vertical;display:block;margin-bottom:16px}button{background:#365434;color:white;border-color:#365434;cursor:pointer;padding:8px 18px}button:disabled{opacity:.6}
+a{color:#365434;text-underline-offset:4px}:focus-visible{outline:3px solid #a16924;outline-offset:3px}
+small{color:#64645d}#choices button{margin:4px}audio{margin:12px 0}#status:empty{display:none}
+@media(max-width:480px){body{padding:16px}main{margin-top:20px;padding:20px}}
+</style>
+<nav><a href="/" id="home"></a><select id="lang" aria-label="Language"><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option><option value="en">English</option><option value="ja">日本語</option></select></nav>
+<main><h1 id="title"></h1><p id="en-intro" lang="en" hidden>Listen to and download speech from characters or tone-marked IPA.</p>
+<label><span id="model-label"></span> <select id="model"><option value="2.0" selected>2.0</option><option value="1.0">1.0</option></select> <small id="warm-status" role="status"></small></label>
+<label><span id="kind"></span> <select id="mode"><option value="text"></option><option value="ipa">IPA</option></select></label><label for="input" id="prompt"></label><textarea id="input" rows="5" maxlength="160"></textarea><div class="actions"><button id="go"></button></div><p id="status" role="status"></p><div id="choices"></div><button id="listen" hidden></button><audio id="player" controls playsinline preload="auto" hidden></audio><a id="download" download="wuu-tts.wav" hidden></a></main>
+<script>
+const $=id=>document.getElementById(id);
+const words={
+'zh-Hans':['主页','吴语(嵊州话)朗读','输入方式','汉字','输入原文（最多 64 字符）','输入带调 IPA，以空格分隔，例如 ni22 hɔ53','生成语音','正在生成…','请选择这处的读音','生成完成','下载 WAV','服务正忙，请稍后重试。','生成失败，请检查输入后重试。'],
+'zh-Hant':['主頁','吳語(嵊州話)朗讀','輸入方式','漢字','輸入原文（最多 64 字元）','輸入帶調 IPA，以空格分隔，例如 ni22 hɔ53','產生語音','正在產生…','請選擇此處的讀音','已完成','下載 WAV','服務忙碌，請稍後再試。','無法產生語音，請檢查輸入再試。'],
+en:['Home','Wuu(Zencieu/Shengzhou) TTS','Input type','Characters','Enter characters (up to 64)','Enter tone-marked IPA separated by spaces, e.g. ni22 hɔ53','Generate audio','Generating…','Choose the reading here','Audio ready','Download WAV','Service busy. Try again shortly.','Could not generate audio. Check the input and retry.'],
+ja:['ホーム','呉語（嵊州方言）の読み上げ','入力形式','漢字','本文を入力（64文字まで）','声調付き IPA を空白で区切って入力。例：ni22 hɔ53','音声を生成','生成中…','この箇所の読みを選択','生成しました','WAV をダウンロード','混雑しています。少し待って再試行してください。','生成できませんでした。入力を確認してください。']};
+function trackWuu(event) {
+    if (navigator.onLine === false || navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
+    fetch('/api/site-events', {
+        method: 'POST', credentials: 'omit', keepalive: true,
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({tool: 'wuu_tts', event})
+    }).catch(() => {});
+}
+trackWuu('page_view');
+$('download').addEventListener('click', () => trackWuu('download_click'));
+let t,url,selected={};
+const modelWords={
+    'zh-Hans':['模型','正在预加载…','已就绪','模型暂时不可用，可重试或切换版本。'],
+    'zh-Hant':['模型','正在預載…','已就緒','模型暫時無法使用，可重試或切換版本。'],
+    en:['Model','Preloading…','Ready','Model unavailable. Retry or switch versions.'],
+    ja:['モデル','読み込み中…','準備完了','モデルを利用できません。再試行するか、バージョンを切り替えてください。']
+};
+let preparation, generation=0, warmState='idle', cacheLimited=false;
+const cacheMessage={'zh-Hans':'设备缓存空间不足，下次打开可能需要重新下载。','zh-Hant':'裝置快取空間不足，下次開啟可能需要重新下載。',en:'Device storage is limited. A later visit may need another download.',ja:'端末の保存領域が不足しています。次回は再ダウンロードが必要な場合があります。'};
+navigator.serviceWorker?.addEventListener('message',({data})=>{
+    if(data?.type==='wuu-cache-error'){cacheLimited=true;modelLabels()}
+});
+const localReader=(async()=>{
+    if('serviceWorker' in navigator){
+        await navigator.serviceWorker.register('/wuu-tts/sw.js',{scope:'/wuu-tts',updateViaCache:'none'});
+        await navigator.serviceWorker.ready;
+        if(!navigator.serviceWorker.controller)await new Promise(resolve=>{
+            navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true});
+        });
+    }
+    return import('/wuu-tts/assets/client.mjs');
+})();
+function modelLabels(){
+    const msg=modelWords[$('lang').value];
+    $('model-label').textContent=msg[0];
+    $('warm-status').textContent=(msg[{loading:1, ready:2, failed:3}[warmState]] || '')+(cacheLimited?' '+cacheMessage[$('lang').value]:'');
+}
+window.addEventListener('wuu-model-progress',({detail})=>{
+    if(warmState==='loading' && detail.model===$('model').value){
+        $('warm-status').textContent=modelWords[$('lang').value][1]+' '+Math.round(detail.loaded/1000000)+' / '+Math.ceil(detail.total/1000000)+' MB';
+    }
+});
+function preload(){
+    const sequence=++generation, model=$('model').value;
+    warmState='loading';
+    modelLabels();
+    preparation=(async()=>{
+        try{
+            const client=await localReader;
+            if(sequence!==generation)return false;
+            await client.loadModel(model);
+            if(sequence!==generation)return false;
+            warmState='ready';modelLabels();return true;
+        }catch{}
+        if(sequence===generation){warmState='failed';modelLabels()}
+        return false;
+    })();
+    return preparation;
+}
+const mediaWords={
+'zh-Hans':['播放／重播','音频已生成，请点播放。','正在播放','此浏览器未能播放，请下载 WAV 试听。'],
+'zh-Hant':['播放／重播','音訊已產生，請點播放。','播放中','此瀏覽器無法播放，請下載 WAV 試聽。'],
+en:['Play / replay','Audio ready. Press Play.','Playing','Playback failed. Download the WAV to listen.'],
+ja:['再生／もう一度再生','音声ができました。再生を押してください。','再生中','再生できません。WAV をダウンロードしてください。']};
+let bytes,context,node,playId=0;
+function stopSound(){playId++;if(node){node.onended=null;node.stop();node=null}$('player').pause()}
+function clear(){stopSound();bytes=null;$('listen').hidden=true;selected={};$('choices').replaceChildren();$('status').textContent='';$('player').pause();$('player').removeAttribute('src');$('player').load();$('player').hidden=$('download').hidden=true;if(url)URL.revokeObjectURL(url);url=null}
+function labels(){clear();$('input').maxLength=$('mode').value==='text'?64:160;t=words[$('lang').value];$('listen').textContent=mediaWords[$('lang').value][0];document.documentElement.lang=$('lang').value;document.title=t[1];$('en-intro').hidden=$('lang').value!=='en';['home','title','kind'].forEach((id,i)=>$(id).textContent=t[i]);$('mode').options[0].text=t[3];$('prompt').textContent=t[$('mode').value==='text'?4:5];$('go').textContent=t[6];$('download').textContent=t[10]}
+let saved;try{saved=localStorage.getItem('homepage-language')}catch{}
+const browser=navigator.language;$('lang').value=words[saved]?saved:browser.startsWith('ja')?'ja':browser.startsWith('en')?'en':/TW|HK|Hant/i.test(browser)?'zh-Hant':'zh-Hans';labels();
+$('lang').onchange=()=>{labels();modelLabels();try{localStorage.setItem('homepage-language',$('lang').value)}catch{}};$('mode').onchange=labels;$('input').oninput=clear;
+$('model').onchange=()=>{clear();generation++;preparation=null;warmState='idle';modelLabels()};modelLabels();
+async function generate(continuation=false){if(!$('input').value.trim()){$('input').focus();return}
+if (!continuation) trackWuu($('mode').value==='ipa'?'ipa_request':'characters_request');
+for(const id of ['go','input','mode','lang','model'])$(id).disabled=true;$('choices').replaceChildren();$('status').textContent=t[7];
+try{
+if(!(await (!preparation || warmState==='failed'?preload():preparation))){$('status').textContent=modelWords[$('lang').value][3];return}
+const r=await (await localReader).speak($('model').value,$('mode').value,$('input').value,selected);
+if(r.status===409){trackWuu('reading_choice');const p=await r.json();$('status').textContent=t[8]+' · '+p.context;for(const opt of p.options){const b=document.createElement('button');b.textContent=opt.label;b.onclick=()=>{selected[p.key]=opt.ipa;generate(true)};$('choices').append(b)}return}
+if(r.status===413){trackWuu('synthesis_error');$('status').textContent=$('prompt').textContent;return}if(!r.ok){trackWuu(r.status===429?'service_busy':'synthesis_error');$('status').textContent=r.status===429?t[11]:t[12]+(r.status===504?' · '+({en:'Try a shorter passage.',ja:'短く区切ってください。','zh-Hans':'请分段朗读。','zh-Hant':'請分段朗讀。'}[$('lang').value]):'');return}
+bytes=await r.arrayBuffer();const blob=new Blob([bytes],{type:'audio/wav'});if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);trackWuu('audio_ready');$('player').src=$('download').href=url;$('player').hidden=$('download').hidden=false;$('listen').hidden=false;$('player').load();const id=playId;
+$('status').textContent=mediaWords[$('lang').value][1];
+$('player').play().catch(()=>{if(id===playId)$('status').textContent=mediaWords[$('lang').value][1]})
+}catch{trackWuu('synthesis_error');$('status').textContent=t[12]}finally{for(const id of ['go','input','mode','lang','model'])$(id).disabled=false}}
+$('listen').onclick=async()=>{
+    stopSound();const id=playId,media=$('player'),messages=mediaWords[$('lang').value];
+    // Resume during the click so touch browsers can authorize the audio device.
+    const AudioEngine=window.AudioContext||window.webkitAudioContext;
+    let resumed;
+    try{if(AudioEngine){context=context||new AudioEngine();resumed=context.resume().catch(()=>{})}}catch{}
+    try{media.currentTime=0;await media.play();return}catch{}
+    try{
+        await resumed;if(id!==playId)return;
+        if(!context||context.state!=='running')throw Error();
+        const v=new DataView(bytes);
+        if(v.getUint16(20,true)!==1||v.getUint16(22,true)!==1||v.getUint16(34,true)!==16||v.getUint32(36)!==0x64617461)throw Error();
+        const count=v.getUint32(40,true)/2;
+        const sound=context.createBuffer(1,count,v.getUint32(24,true)),samples=sound.getChannelData(0);
+        for(let i=0;i<count;i++)samples[i]=v.getInt16(44+2*i,true)/32768;
+        node=context.createBufferSource();node.buffer=sound;node.connect(context.destination);
+        node.onended=()=>{node=null;$('status').textContent=t[9]};node.start();trackWuu('playback');$('status').textContent=messages[2];
+    }catch{if(id===playId)$('status').textContent=messages[3]}
+};
+$('player').onplaying=()=>{trackWuu('playback');if(node){node.onended=null;node.stop();node=null}$('status').textContent=mediaWords[$('lang').value][2]};
+$('player').onended=()=>{$('status').textContent=t[9]};
+$('player').onerror=()=>{if(bytes)$('status').textContent=mediaWords[$('lang').value][1]};
+$('go').onclick=()=>generate();
+</script></html>

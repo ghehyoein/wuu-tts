@@ -1,0 +1,15 @@
+{
+  "version": "2.1",
+  "asset": "Wuu-TTS-2.1-Core.zip",
+  "bytes": 386929739,
+  "sha256": "508aa12fbd6847a52d3ee9dfa2ac107c45d94c1fe111550d6fe5fe2df85fe085",
+  "models": [
+    "IPA2Tract-Lite",
+    "Tract2Vox-Lite",
+    "SwiftF0",
+    "encoder",
+    "length",
+    "field",
+    "vocoder"
+  ]
+}
